@@ -10,8 +10,45 @@ local defaults = {
     normal = 'TabLine',
     focused = 'TabLineSel',
     fill = 'TabLineFill'
+  },
+
+  keymaps = {
+    focus_next = "]b",
+    focus_prev = "[b",
+    swap_label_next = "<Leader>]",
+    swap_label_prev = "<Leader>["
   }
 }
+
+local buffer_order = {}
+
+local function get_bufs()
+  local bufls = vim.api.nvim_list_bufs()
+  local valid = {}
+
+  for _, buf in ipairs(bufls) do
+    if vim.bo[buf].buflisted then
+      valid[buf] = true
+    end
+  end
+
+  for i = #buffer_order, 1, -1 do
+    local buf = buffer_order[i]
+    if not valid[buf] then
+      table.remove(buffer_order, i)
+    else
+      valid[buf] = nil
+    end
+  end
+
+  for _, buf in ipairs(bufls) do
+    if valid[buf] then
+      buffer_order[#buffer_order + 1] = buf
+    end
+  end
+
+  return buffer_order
+end
 
 ---@class BufLineHighLights
 ---@field normal? string|table Highlight group name or highlight spec for buffer labels (default: 'TabLine')
@@ -98,7 +135,8 @@ local function build(opts)
   ]]
 
   local current_buf = vim.api.nvim_get_current_buf()
-  local bufls = vim.api.nvim_list_bufs()
+
+  local bufls = get_bufs()
 
   local left = ""
   local right = ""
@@ -107,21 +145,19 @@ local function build(opts)
 
   -- a section always starts and ends with one space
   for _, buf_id in ipairs(bufls) do
-    if vim.bo[buf_id].buflisted then
-      local buf_name = vim.api.nvim_buf_get_name(buf_id)
-      buf_name = vim.fn.fnamemodify(buf_name, ":t")
-      if buf_name == "" then buf_name = "[No Name]" end
-      local label_text = " " .. buf_name .. " " .. (vim.bo[buf_id].modified and mod_ind .. " " or "")
+    local buf_name = vim.api.nvim_buf_get_name(buf_id)
+    buf_name = vim.fn.fnamemodify(buf_name, ":t")
+    if buf_name == "" then buf_name = "[No Name]" end
+    local label_text = " " .. buf_name .. " " .. (vim.bo[buf_id].modified and mod_ind .. " " or "")
 
-      if finished_left then
-        right = right .. (right ~= "" and sep or "") .. label_text
+    if finished_left then
+      right = right .. (right ~= "" and sep or "") .. label_text
+    else
+      if buf_id == current_buf then
+        focused = label_text
+        finished_left = true
       else
-        if buf_id == current_buf then
-          focused = label_text
-          finished_left = true
-        else
-          left = left .. (left ~= "" and sep or "") .. label_text
-        end
+        left = left .. (left ~= "" and sep or "") .. label_text
       end
     end
   end
@@ -216,6 +252,44 @@ end
 
 local M = {}
 
+---Switch to another buffer in label order, wrapping around at both ends.
+---@param direction integer Number of positions relative to the current buffer label (positive: forward, negative: backward)
+function M.switch(direction)
+  assert(type(direction) == "number" and direction % 1 == 0, "`direction` must be an integer")
+
+  local count = #buffer_order
+  if count == 0 then
+    return
+  end
+
+  local current_buf = vim.api.nvim_get_current_buf()
+
+  for i, buf in ipairs(buffer_order) do
+    if buf == current_buf then
+      local target = ((i - 1 + direction) % count) + 1
+      vim.api.nvim_set_current_buf(buffer_order[target])
+      return
+    end
+  end
+end
+
+---Swap the current buffer label with another one, wrapping around at both ends.
+---@param direction integer Number of positions relative to the current buffer label (positive: forward, negative: backward)
+function M.swap(direction)
+  assert(type(direction) == "number" and direction % 1 == 0, "`direction` must be an integer")
+
+  local current_buf = vim.api.nvim_get_current_buf()
+
+  for i, buf in ipairs(buffer_order) do
+    if buf == current_buf then
+      local target = ((i - 1 + direction) % #buffer_order) + 1
+      buffer_order[i], buffer_order[target] = buffer_order[target], buffer_order[i]
+      vim.cmd.redrawtabline()
+      break
+    end
+  end
+end
+
 ---@param opts? BufLineOpts Options table
 function M.setup(opts)
   opts = vim.tbl_deep_extend('force', defaults, opts or {})
@@ -227,6 +301,8 @@ function M.setup(opts)
 
   vim.o.tabline = "%!v:lua._bufline_nvim_lua_bufline_build_entry_point()"
   vim.o.showtabline = 2
+
+  require'bufline.keymaps'.setup(opts.keymaps)
 end
 
 return M
