@@ -1,23 +1,23 @@
 local lum = {}
-lum.color = require 'lum.color'
+lum.color = require('lum.color')
 
 local defaults = {
-  separator = "",
-  section_separator = "",
-  modified_indicator = "[M]",
+  separator = '',
+  section_separator = '',
+  modified_indicator = '[M]',
 
   highlights = {
     normal = 'TabLine',
     focused = 'TabLineSel',
-    fill = 'TabLineFill'
+    fill = 'TabLineFill',
   },
 
   keymaps = {
-    focus_next = "]b",
-    focus_prev = "[b",
-    swap_label_next = "<Leader>]",
-    swap_label_prev = "<Leader>["
-  }
+    focus_next = ']b',
+    focus_prev = '[b',
+    swap_label_next = '<Leader>]',
+    swap_label_prev = '<Leader>[',
+  },
 }
 
 local buffer_order = {}
@@ -64,7 +64,7 @@ end
 ---@param opts? BufLineOpts Options table
 ---@return string
 local function build(opts)
-  opts = vim.tbl_deep_extend("force", defaults, opts or {})
+  opts = vim.tbl_deep_extend('force', defaults, opts or {})
 
   local sep = opts.separator
   local sec_sep = opts.section_separator
@@ -138,26 +138,28 @@ local function build(opts)
 
   local bufls = get_bufs()
 
-  local left = ""
-  local right = ""
-  local focused = ""
+  local left = ''
+  local right = ''
+  local focused = ''
   local finished_left = false
 
   -- a section always starts and ends with one space
   for _, buf_id in ipairs(bufls) do
     local buf_name = vim.api.nvim_buf_get_name(buf_id)
-    buf_name = vim.fn.fnamemodify(buf_name, ":t")
-    if buf_name == "" then buf_name = "[No Name]" end
-    local label_text = " " .. buf_name .. " " .. (vim.bo[buf_id].modified and mod_ind .. " " or "")
+    buf_name = vim.fn.fnamemodify(buf_name, ':t')
+    if buf_name == '' then
+      buf_name = '[No Name]'
+    end
+    local label_text = ' ' .. buf_name .. ' ' .. (vim.bo[buf_id].modified and mod_ind .. ' ' or '')
 
     if finished_left then
-      right = right .. (right ~= "" and sep or "") .. label_text
+      right = right .. (right ~= '' and sep or '') .. label_text
     else
       if buf_id == current_buf then
         focused = label_text
         finished_left = true
       else
-        left = left .. (left ~= "" and sep or "") .. label_text
+        left = left .. (left ~= '' and sep or '') .. label_text
       end
     end
   end
@@ -178,39 +180,50 @@ local function build(opts)
   vim.api.nvim_set_hl(0, 'bufline_right_-_empty_ss', { fg = normal_bg, bg = fill_bg })
   vim.api.nvim_set_hl(0, 'bufline_focused_-_empty_ss', { fg = focused_bg, bg = fill_bg })
 
-  local left_ss_label, focused_ss_label, right_ss_label = "","",""
+  local left_ss_label, focused_ss_label, right_ss_label = '', '', ''
 
   if left_width ~= 0 then
     left_width = left_width + ss_width
     if focused_width ~= 0 then
-      left_ss_label = "%#bufline_left_-_focused_ss#" .. sec_sep
+      left_ss_label = '%#bufline_left_-_focused_ss#' .. sec_sep
     else
-      left_ss_label = "%#bufline_right_-_empty_ss#" .. sec_sep
+      left_ss_label = '%#bufline_right_-_empty_ss#' .. sec_sep
     end
   end
 
   if focused_width ~= 0 then
     focused_width = focused_width + ss_width
     if right_width ~= 0 then
-      focused_ss_label = "%#bufline_focused_-_right_ss#" .. sec_sep
+      focused_ss_label = '%#bufline_focused_-_right_ss#' .. sec_sep
     else
-      focused_ss_label = "%#bufline_focused_-_empty_ss#" .. sec_sep
+      focused_ss_label = '%#bufline_focused_-_empty_ss#' .. sec_sep
     end
   end
 
   if right_width ~= 0 then
     right_width = right_width + ss_width
-    right_ss_label = "%#bufline_right_-_empty_ss#" .. sec_sep
+    right_ss_label = '%#bufline_right_-_empty_ss#' .. sec_sep
   end
 
   local function line()
-    return "%#" .. hl_normal .. "#" .. left
-    .. left_ss_label
-    .. "%#" .. hl_focused .. "#" .. focused
-    .. focused_ss_label
-    .. "%#" .. hl_normal .. "#" .. right
-    .. right_ss_label
-    .. "%#" .. hl_fill .. "#"
+    return '%#'
+      .. hl_normal
+      .. '#'
+      .. left
+      .. left_ss_label
+      .. '%#'
+      .. hl_focused
+      .. '#'
+      .. focused
+      .. focused_ss_label
+      .. '%#'
+      .. hl_normal
+      .. '#'
+      .. right
+      .. right_ss_label
+      .. '%#'
+      .. hl_fill
+      .. '#'
   end
 
   -- The basic case
@@ -219,7 +232,7 @@ local function build(opts)
   end
 
   -- The overflow case
-  local planned_left_width = math.floor((nvim_win_width - focused_width)/2)
+  local planned_left_width = math.floor((nvim_win_width - focused_width) / 2)
 
   planned_left_width = math.min(left_width, planned_left_width)
 
@@ -232,13 +245,13 @@ local function build(opts)
   local tbl = {}
 
   for i = 0, right_length - 1 do
-    tbl[#tbl+1] = vim.fn.strcharpart(right, i, 1)
+    tbl[#tbl + 1] = vim.fn.strcharpart(right, i, 1)
     local get_right = table.concat(tbl)
     if vim.fn.strdisplaywidth(get_right) >= expected_right_width - ss_width then
-      local right_arrow = ">" -- 1 cell
+      local right_arrow = '>' -- 1 cell
       right = vim.fn.strcharpart(get_right, 0, vim.fn.strchars(get_right) - 1)
       local n_space = (expected_right_width - ss_width) - vim.fn.strdisplaywidth(right) - 1 -- 1 = vim.fn.strdisplaywidth(right_arrow)
-      local spaces = string.rep(" ", n_space)
+      local spaces = string.rep(' ', n_space)
       right = right .. spaces .. right_arrow
 
       -- print(vim.fn.strdisplaywidth(right .. sec_sep) .. "|" .. (expected_right_width))
@@ -255,7 +268,7 @@ local M = {}
 ---Switch to another buffer in label order, wrapping around at both ends.
 ---@param direction integer Number of positions relative to the current buffer label (positive: forward, negative: backward)
 function M.switch(direction)
-  assert(type(direction) == "number" and direction % 1 == 0, "`direction` must be an integer")
+  assert(type(direction) == 'number' and direction % 1 == 0, '`direction` must be an integer')
 
   local count = #buffer_order
   if count == 0 then
@@ -276,7 +289,7 @@ end
 ---Swap the current buffer label with another one, wrapping around at both ends.
 ---@param direction integer Number of positions relative to the current buffer label (positive: forward, negative: backward)
 function M.swap(direction)
-  assert(type(direction) == "number" and direction % 1 == 0, "`direction` must be an integer")
+  assert(type(direction) == 'number' and direction % 1 == 0, '`direction` must be an integer')
 
   local current_buf = vim.api.nvim_get_current_buf()
 
@@ -299,10 +312,10 @@ function M.setup(opts)
     return build(opts)
   end
 
-  vim.o.tabline = "%!v:lua._bufline_nvim_lua_bufline_build_entry_point()"
+  vim.o.tabline = '%!v:lua._bufline_nvim_lua_bufline_build_entry_point()'
   vim.o.showtabline = 2
 
-  require'bufline.keymaps'.setup(opts.keymaps)
+  require('bufline.keymaps').setup(opts.keymaps)
 end
 
 return M
