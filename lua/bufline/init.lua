@@ -1,6 +1,8 @@
 local lum = {}
 lum.color = require('lum.color')
 
+local PH = '`'
+
 local defaults = {
   separator = { {} },
 
@@ -72,12 +74,13 @@ local function build_label(pieces, default_hl, default_text, name)
   local parts = {}
 
   for i, p in ipairs(pieces) do
+    local text = (p.text or default_text):gsub('%%', PH)
     local group_name = p.hl
     if type(p.hl) ~= 'string' then
       group_name = name .. '_' .. i
       vim.api.nvim_set_hl(0, group_name, vim.tbl_extend('force', default_hl, type(p.hl) == 'table' and p.hl or {}))
     end
-    parts[#parts + 1] = '%#' .. group_name .. '#' .. (p.text or default_text)
+    parts[#parts + 1] = '%#' .. group_name .. '#' .. text
   end
 
   return table.concat(parts)
@@ -98,7 +101,7 @@ local function build(opts)
 
   local sep = opts.separator
   local sec_sep = opts.section_separator
-  local mod_ind = opts.modified_indicator
+  local mod_ind = opts.modified_indicator:gsub('%%', PH)
   local hl_normal = opts.highlights.normal
   local hl_focused = opts.highlights.focused
   local hl_fill = opts.highlights.fill
@@ -144,6 +147,7 @@ local function build(opts)
       buf_name = '[No Name]'
     end
 
+    buf_name = buf_name:gsub('%%', PH)
     local label_text = ' ' .. buf_name .. ' ' .. (vim.bo[buf_id].modified and mod_ind .. ' ' or '')
     local normal_label = '%#' .. hl_normal .. '#' .. label_text
 
@@ -229,7 +233,7 @@ local function build(opts)
   end
 
   local function line()
-    return ss_line_start
+    local l = ss_line_start
       .. left
       .. ss_after_left
       .. focused
@@ -239,6 +243,8 @@ local function build(opts)
       .. '%#'
       .. hl_fill
       .. '#'
+
+    return (l:gsub(PH, '%%%%'))
   end
 
   -- The basic case
