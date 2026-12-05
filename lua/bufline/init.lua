@@ -2,8 +2,17 @@ local lum = {}
 lum.color = require('lum.color')
 
 local defaults = {
-  separator = '',
-  section_separator = '',
+  separator = { {} },
+
+  section_separator = {
+    empty_left = { {} },
+    empty_focused = { {} },
+    left_focused = { {} },
+    focused_right = { {} },
+    right_empty = { {} },
+    focused_empty = { {} },
+  },
+
   modified_indicator = '[M]',
 
   highlights = {
@@ -50,20 +59,41 @@ local function get_bufs()
   return buffer_order
 end
 
----@class BufLineHighLights
----@field normal? string|table Highlight group name or highlight spec for buffer labels (default: 'TabLine')
----@field focused? string|table Highlight group name or highlight spec for focused buffer label (default: 'TabLineSel')
----@field fill? string|table Highlight group name or highlight spec for remaining line area (default: 'TabLineFill')
+---Build a label from pieces
+---@param pieces BufLinePieces
+---@param default_hl string|table Default highlight group name or default highlight spec for pieces without `hl`
+---@param default_text string Text used for pieces without `text`
+---@param name string Prefix used to generate highlight group names when `hl` fields in `pieces` are not group names
+local function build_label(pieces, default_hl, default_text, name)
+  if type(default_hl) == 'string' then
+    default_hl = vim.api.nvim_get_hl(0, { name = default_hl, link = false })
+  end
 
----@class BufLineOpts
----@field separator? string Separator between buffer labels (default: '')
----@field section_separator? string Separator between sections of buffer labels (default: '')
----@field modified_indicator? string Indicator when buffer is modified (default: '[M]')
----@field highlights? BufLineHighLights Highlight options
+  local parts = {}
+
+  for i, p in ipairs(pieces) do
+    local group_name = p.hl
+    if type(p.hl) ~= 'string' then
+      group_name = name .. '_' .. i
+      vim.api.nvim_set_hl(0, group_name, vim.tbl_extend('force', default_hl, type(p.hl) == 'table' and p.hl or {}))
+    end
+    parts[#parts + 1] = '%#' .. group_name .. '#' .. (p.text or default_text)
+  end
+
+  return table.concat(parts)
+end
+
+local function display_width(s)
+  return vim.api.nvim_eval_statusline(s, { use_tabline = true }).width
+end
 
 ---@param opts? BufLineOpts Options table
 ---@return string
 local function build(opts)
+  local strchars = vim.fn.strchars
+  local strcharpart = vim.fn.strcharpart
+  local strdisplaywidth = vim.fn.strdisplaywidth
+
   opts = vim.tbl_deep_extend('force', defaults, opts or {})
 
   local sep = opts.separator
@@ -94,46 +124,6 @@ local function build(opts)
     hl_fill = 'BufLineFill'
   end
 
-  --[[
-
-  When the width of the displayed content exceeds the window width,
-  the tabline option automatically truncates the displayed content from
-  the beginning of each tabline label until the remaining content fits
-  within the window width.
-
-  The focused buffer item should always stay in a non-truncated scope.
-  That should be the minimum requirement.
-
-  The simplest way to meet the minimal requirement based on the
-  automatic-truncation mechanism is to always display content that begins
-  or ends at the focused item whenever it exceeds the window width.
-  However, this approach limits how intuitive it feels to navigate focus.
-  Therefore, still based on the automatic-truncation mechanism, a better
-  approach is to always display content that expands outward from the
-  focused item in both directions until it fills the available window
-  width.
-
-  The content consists of three main sections:
-  left | focused | right, with two cases: basic case and overflow case.
-
-  In the overflow case:
-
-  Determine the planned width of the left section as half of the
-  available window width after reserving the focused section. If the
-  real width of the left section is smaller than the planned left width,
-  the planned left width is set to the real width. The total width
-  should also be recalculated using the planned width of the left
-  section. If the new total still exceeds the window width:
-
-    planned_left_width + focused_width + right_width > nvim_win_width
-
-  Then:
-
-    right_width > nvim_win_width - planned_left_width - focused_width
-    <=> right_width > expected_right_width
-
-  ]]
-
   local current_buf = vim.api.nvim_get_current_buf()
 
   local bufls = get_bufs()
@@ -143,90 +133,117 @@ local function build(opts)
   local focused = ''
   local finished_left = false
 
+  local sep_label = build_label(sep, hl_normal, '', 'bufline_sep')
+
   -- a section always starts and ends with one space
   for _, buf_id in ipairs(bufls) do
     local buf_name = vim.api.nvim_buf_get_name(buf_id)
     buf_name = vim.fn.fnamemodify(buf_name, ':t')
+
     if buf_name == '' then
       buf_name = '[No Name]'
     end
+
     local label_text = ' ' .. buf_name .. ' ' .. (vim.bo[buf_id].modified and mod_ind .. ' ' or '')
+    local normal_label = '%#' .. hl_normal .. '#' .. label_text
 
     if finished_left then
-      right = right .. (right ~= '' and sep or '') .. label_text
+      right = right .. (right ~= '' and sep_label or '') .. normal_label
     else
       if buf_id == current_buf then
-        focused = label_text
+        focused = '%#' .. hl_focused .. '#' .. label_text
         finished_left = true
       else
-        left = left .. (left ~= '' and sep or '') .. label_text
+        left = left .. (left ~= '' and sep_label or '') .. normal_label
       end
     end
   end
 
-  local nvim_win_width = vim.o.columns
-  local left_width = vim.fn.strdisplaywidth(left)
-  local focused_width = vim.fn.strdisplaywidth(focused)
-  local right_width = vim.fn.strdisplaywidth(right)
+  local left_width = display_width(left)
+  local focused_width = display_width(focused)
+  local right_width = display_width(right)
 
   -- sec_sep labels
-  local ss_width = vim.fn.strdisplaywidth(sec_sep)
-
   local normal_bg = lum.color.hlcolor(hl_normal, 'bg')
   local focused_bg = lum.color.hlcolor(hl_focused, 'bg')
   local fill_bg = lum.color.hlcolor(hl_fill, 'bg')
-  vim.api.nvim_set_hl(0, 'bufline_left_-_focused_ss', { fg = normal_bg, bg = focused_bg })
-  vim.api.nvim_set_hl(0, 'bufline_focused_-_right_ss', { fg = focused_bg, bg = normal_bg })
-  vim.api.nvim_set_hl(0, 'bufline_right_-_empty_ss', { fg = normal_bg, bg = fill_bg })
-  vim.api.nvim_set_hl(0, 'bufline_focused_-_empty_ss', { fg = focused_bg, bg = fill_bg })
 
-  local left_ss_label, focused_ss_label, right_ss_label = '', '', ''
+  local el_label = build_label(sec_sep.empty_left, { fg = normal_bg, bg = fill_bg }, '', 'bufline_empty_-_left_ss')
+
+  local ef_label =
+    build_label(sec_sep.empty_focused, { fg = focused_bg, bg = fill_bg }, '', 'bufline_empty_-_focused_ss')
+
+  local lf_label =
+    build_label(sec_sep.left_focused, { fg = normal_bg, bg = focused_bg }, '', 'bufline_left_-_focused_ss')
+
+  local fr_label =
+    build_label(sec_sep.focused_right, { fg = focused_bg, bg = normal_bg }, '', 'bufline_focused_-_right_ss')
+
+  local re_label = build_label(sec_sep.right_empty, { fg = normal_bg, bg = fill_bg }, '', 'bufline_right_-_empty_ss')
+
+  local fe_label =
+    build_label(sec_sep.focused_empty, { fg = focused_bg, bg = fill_bg }, '', 'bufline_focused_-_empty_ss')
+
+  local ss_el_width = display_width(el_label)
+  local ss_ef_width = display_width(ef_label)
+
+  local ss_lf_width = display_width(lf_label)
+  local ss_fr_width = display_width(fr_label)
+
+  local ss_re_width = display_width(re_label)
+  local ss_fe_width = display_width(fe_label)
+
+  local ss_line_start, ss_after_left, ss_after_focused, ss_after_right = '', '', '', ''
 
   if left_width ~= 0 then
-    left_width = left_width + ss_width
+    ss_line_start = el_label
+    left_width = left_width + ss_el_width
+
     if focused_width ~= 0 then
-      left_ss_label = '%#bufline_left_-_focused_ss#' .. sec_sep
+      left_width = left_width + ss_lf_width
+      ss_after_left = lf_label
     else
-      left_ss_label = '%#bufline_right_-_empty_ss#' .. sec_sep
+      left_width = left_width + ss_re_width
+      ss_after_left = re_label
     end
   end
 
   if focused_width ~= 0 then
-    focused_width = focused_width + ss_width
+    if left_width == 0 then
+      focused_width = focused_width + ss_ef_width
+      ss_line_start = ef_label
+    end
+
     if right_width ~= 0 then
-      focused_ss_label = '%#bufline_focused_-_right_ss#' .. sec_sep
+      focused_width = focused_width + ss_fr_width
+      ss_after_focused = fr_label
     else
-      focused_ss_label = '%#bufline_focused_-_empty_ss#' .. sec_sep
+      focused_width = focused_width + ss_fe_width
+      ss_after_focused = fe_label
     end
   end
 
   if right_width ~= 0 then
-    right_width = right_width + ss_width
-    right_ss_label = '%#bufline_right_-_empty_ss#' .. sec_sep
+    right_width = right_width + ss_re_width
+    ss_after_right = re_label
   end
 
   local function line()
-    return '%#'
-      .. hl_normal
-      .. '#'
+    return ss_line_start
       .. left
-      .. left_ss_label
-      .. '%#'
-      .. hl_focused
-      .. '#'
+      .. ss_after_left
       .. focused
-      .. focused_ss_label
-      .. '%#'
-      .. hl_normal
-      .. '#'
+      .. ss_after_focused
       .. right
-      .. right_ss_label
+      .. ss_after_right
       .. '%#'
       .. hl_fill
       .. '#'
   end
 
   -- The basic case
+  local nvim_win_width = vim.o.columns
+
   if (left_width + focused_width + right_width) <= nvim_win_width then
     return line()
   end
@@ -236,30 +253,66 @@ local function build(opts)
 
   planned_left_width = math.min(left_width, planned_left_width)
 
-  if planned_left_width + focused_width + right_width <= nvim_win_width then
-    return line()
+  local expected_right_width = nvim_win_width - planned_left_width - focused_width
+
+  if planned_left_width + focused_width + right_width > nvim_win_width then
+    local right_length = strchars(right)
+    local chars = {}
+    local right_arrow = '>>'
+    local arrow_width = strdisplaywidth(right_arrow)
+
+    local i = 0
+    while i < right_length do
+      local code = strcharpart(right, i):match('^%%#[^#]*#')
+      if code then
+        i = i + strchars(code)
+      else
+        chars[#chars + 1] = strcharpart(right, i, 1)
+        local kept = table.concat(chars)
+        if strdisplaywidth(kept) > expected_right_width - arrow_width then
+          local n_space = (expected_right_width - arrow_width)
+            - (strdisplaywidth(kept) - strdisplaywidth(chars[#chars]))
+          right = strcharpart(right, 0, i) .. '%#' .. hl_normal .. '#' .. string.rep(' ', n_space) .. right_arrow
+          ss_after_right = ''
+
+          break
+        end
+        i = i + 1
+      end
+    end
+    right_width = expected_right_width
   end
 
-  local expected_right_width = nvim_win_width - planned_left_width - focused_width
-  local right_length = vim.fn.strchars(right)
-  local tbl = {}
+  -- equals planned_left_width when right was truncated, larger when right fits
+  local max_left_width = nvim_win_width - focused_width - right_width
 
-  for i = 0, right_length - 1 do
-    tbl[#tbl + 1] = vim.fn.strcharpart(right, i, 1)
-    local get_right = table.concat(tbl)
-    if vim.fn.strdisplaywidth(get_right) >= expected_right_width - ss_width then
-      local right_arrow = '>' -- 1 cell
-      right = vim.fn.strcharpart(get_right, 0, vim.fn.strchars(get_right) - 1)
-      local n_space = (expected_right_width - ss_width) - vim.fn.strdisplaywidth(right) - 1 -- 1 = vim.fn.strdisplaywidth(right_arrow)
-      local spaces = string.rep(' ', n_space)
-      right = right .. spaces .. right_arrow
+  if left_width > max_left_width then
+    local j = strchars(left)
+    local chars = {}
+    local left_arrow = '<<'
+    local arrow_width = strdisplaywidth(left_arrow)
 
-      -- print(vim.fn.strdisplaywidth(right .. sec_sep) .. "|" .. (expected_right_width))
+    while j > 0 do
+      local code = strcharpart(left, 0, j):match('%%#[^#]*#$')
+      if code then
+        j = j - strchars(code)
+      else
+        chars[#chars + 1] = strcharpart(left, j - 1, 1)
+        local kept = table.concat(chars)
+        if strdisplaywidth(kept) > (max_left_width - ss_lf_width) - arrow_width then
+          local n_space = (max_left_width - ss_lf_width - arrow_width)
+            - (strdisplaywidth(kept) - strdisplaywidth(chars[#chars]))
+          left = '%#' .. hl_normal .. '#' .. left_arrow .. string.rep(' ', n_space) .. strcharpart(left, j)
+          ss_line_start = ''
 
-      break
+          break
+        end
+        j = j - 1
+      end
     end
   end
 
+  -- _G._dbg = vim.api.nvim_eval_statusline(line(), { use_tabline = true }).width .. '|' .. nvim_win_width
   return line()
 end
 
